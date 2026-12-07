@@ -261,30 +261,6 @@ async function applyThreadAction({ threadId, reportType, action, bugLevel, devNo
   }
 }
 
-async function updateImportReaction({ channelId, messageId, status }) {
-  try {
-    const client = await getClient();
-    const channel = await client.channels.fetch(channelId);
-    if (!channel?.messages?.fetch) {
-      console.error(`[Discord] Import channel ${channelId} not found or cannot fetch messages`);
-      return;
-    }
-    const message = await channel.messages.fetch(messageId);
-    if (!message) {
-      console.error(`[Discord] Import message ${messageId} not found`);
-      return;
-    }
-
-    if (status === 'imported') {
-      await message.reactions.cache.get('➖')?.users.remove(client.user.id).catch(() => {});
-      await message.react('✅');
-      console.log(`[Discord] Import message ${messageId} marked imported`);
-    }
-  } catch (err) {
-    console.error('[Discord] Failed to update import reaction:', err.message);
-  }
-}
-
 async function sendServerAlert({ kind, count, oldestAge, url }) {
   try {
     const client = await getClient();
@@ -472,4 +448,4 @@ async function sendPausedThreadPing({ threadId, discordUserId }) {
   }
 }
 
-module.exports = { applyThreadAction, sendServerAlert, updateImportReaction, sendPatchFixNotice, sendTesterPing, sendCreditAuditNotice, sendPausedThreadPing, SENIOR_TESTER_ROLE_ID };
+module.exports = { applyThreadAction, sendServerAlert, sendPatchFixNotice, sendTesterPing, sendCreditAuditNotice, sendPausedThreadPing, SENIOR_TESTER_ROLE_ID };

@@ -2,7 +2,7 @@
 // Simple HTTP server the backend calls to trigger Discord actions
 
 const http = require('http');
-const { applyThreadAction, sendServerAlert, updateImportReaction, sendPatchFixNotice, sendTesterPing } = require('./discord-service');
+const { applyThreadAction, sendServerAlert, sendPatchFixNotice, sendTesterPing } = require('./discord-service');
 const reportPause = require('./report-pause');
 const qaCheck = require('./qa-check');
 const modelViewer = require('./model-viewer');
@@ -32,7 +32,7 @@ function start() {
       return;
     }
 
-    if (req.method !== 'POST' || !['/action', '/alert', '/import-status', '/patch-fix', '/ping-testers', '/reports-pause-state', '/qa-check', '/qa-check-update', '/model-rbxm', '/dots-refresh', '/linear-refresh', '/board-digest', '/board-ping'].includes(req.url)) {
+    if (req.method !== 'POST' || !['/action', '/alert', '/patch-fix', '/ping-testers', '/reports-pause-state', '/qa-check', '/qa-check-update', '/model-rbxm', '/dots-refresh', '/linear-refresh', '/board-digest', '/board-ping'].includes(req.url)) {
       res.writeHead(404);
       res.end();
       return;
@@ -149,21 +149,6 @@ function start() {
         if (!paused) {
           await reportPause.pingPendingAttempts();
         }
-        return;
-      }
-
-      if (req.url === '/import-status') {
-        const { channelId, messageId, status } = body;
-        if (!channelId || !messageId || !status) {
-          res.writeHead(400, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ error: 'channelId, messageId, and status are required' }));
-          return;
-        }
-
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ success: true }));
-
-        await updateImportReaction({ channelId, messageId, status });
         return;
       }
 
