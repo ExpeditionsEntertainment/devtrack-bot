@@ -4,7 +4,6 @@ const { Client, GatewayIntentBits, Events, Partials, REST, Routes, SlashCommandB
 const { handleNewPost, handleRetryButton } = require('./handler');
 const { logMessage, fromMessage } = require('./message-logger');
 const webhookServer = require('./webhook-server');
-const { handleImportMessage } = require('./import-handler');
 const { handleSyncReport } = require('./sync-report-command');
 const {
   getCommandDefinitions: creditCommandDefs,
@@ -45,7 +44,8 @@ let WATCHED_CHANNELS = {};
 if (process.env.CHANNEL_CONFIG) {
   try {
     const configs = JSON.parse(process.env.CHANNEL_CONFIG);
-    configs.forEach(c => { WATCHED_CHANNELS[c.id] = c.type; });
+    // 'import' was the retired Imports channel; an old entry for it is skipped.
+    configs.forEach(c => { if (c.type !== 'import') WATCHED_CHANNELS[c.id] = c.type; });
     console.log(`[Config] Loaded ${configs.length} channels from CHANNEL_CONFIG`);
   } catch (e) {
     console.error('[Config] Failed to parse CHANNEL_CONFIG:', e.message);
@@ -54,7 +54,6 @@ if (process.env.CHANNEL_CONFIG) {
 // Always include individual env vars as fallback/addition
 if (process.env.BUG_REPORT_CHANNEL_ID) WATCHED_CHANNELS[process.env.BUG_REPORT_CHANNEL_ID] = 'bug';
 if (process.env.SUGGESTIONS_CHANNEL_ID) WATCHED_CHANNELS[process.env.SUGGESTIONS_CHANNEL_ID] = 'suggestion';
-if (process.env.IMPORTS_CHANNEL_ID) WATCHED_CHANNELS[process.env.IMPORTS_CHANNEL_ID] = 'import';
 
 const API_URL = process.env.API_URL || 'http://localhost:3001';
 const BOT_SECRET = process.env.BOT_SECRET;
@@ -132,7 +131,7 @@ client.once(Events.ClientReady, async (c) => {
   devStatus.start(client); // 🟢/🟡 on devs' places from the Assets board's In progress; needs ASSET_STATUS_POSTS=true
   tickets.start(client, threadReportMap); // the remaining Ticket Tool tickets; off with TICKETS_ENABLED=false
   // Dev-name tags (Ricky, Bryan, ...) on every post in the report forums.
-  devTags.syncAll(client, Object.keys(WATCHED_CHANNELS).filter(id => WATCHED_CHANNELS[id] !== 'import'));
+  devTags.syncAll(client, Object.keys(WATCHED_CHANNELS));
   // Posts, replies and titles missed while the bot was down; every 10 minutes (FORUM_SYNC_MINUTES).
   forumSync.start({ client, WATCHED_CHANNELS, threadReportMap, handleNewPost });
 
@@ -224,7 +223,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
 // A tester added or removed a dev-name tag on a report post. A rename is picked up by the forum sweep.
 client.on(Events.ThreadUpdate, (oldThread, newThread) => {
   const type = WATCHED_CHANNELS[newThread.parentId];
-  if (!type || type === 'import') return;
+  if (!type) return;
   devTags.onThreadUpdate(oldThread, newThread);
 });
 
@@ -244,7 +243,6 @@ client.on(Events.ThreadCreate, async (thread, newlyCreated) => {
   const parentId = thread.parentId;
   const reportType = WATCHED_CHANNELS[parentId];
   if (!reportType) return;
-  if (reportType === 'import') return;
 
   if (reportType === 'bug' && reportPause.isPaused()) {
     console.log(`[ThreadCreate] Reports paused — not logging "${thread.name}"`);
@@ -330,22 +328,6 @@ client.on(Events.MessageCreate, async (message) => {
   try { if (await personal.onMessage(message)) return; } catch (err) { console.error('[Personal] onMessage failed:', err.message); return; }
   // The Assets board reads its channels; the message still goes on to anything else that wants it.
   try { board.onMessage(message); } catch (err) { console.error('[Board] onMessage failed:', err.message); }
-  if (process.env.IMPORTS_CHANNEL_ID && message.channelId === process.env.IMPORTS_CHANNEL_ID) {
-    if (!message.attachments?.size) return;
-    try {
-      const importId = await handleImportMessage(message);
-      if (importId) {
-        console.log(`[Imports] Queued import ${importId} from message ${message.id}`);
-        await message.react('➖').catch(() => {});
-      }
-    } catch (err) {
-      if (err.response?.status === 409) return;
-      console.error('[Imports] Failed to queue import:', err.response?.data || err.message);
-      await message.react('⚠️').catch(() => {});
-    }
-    return;
-  }
-
   // A ticket left over from Ticket Tool is a text channel, not a thread; it logs itself.
   try { if (await tickets.onMessage(message)) return; } catch (err) { console.error('[Tickets] onMessage failed:', err.message); }
 
@@ -354,7 +336,6 @@ client.on(Events.MessageCreate, async (message) => {
   const thread = message.channel;
   const parentId = thread.parentId;
   if (!WATCHED_CHANNELS[parentId]) return;
-  if (WATCHED_CHANNELS[parentId] === 'import') return;
 
   const threadId = thread.id;
   const reportId = await reportForThread(threadId);
