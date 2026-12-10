@@ -404,7 +404,7 @@ async function sendCreditAuditNotice({ kind, reportId, reportTitle, actorTag, ac
         return;
     }
 
-    const dashboardUrl = reportId ? `${DASHBOARD_URL}#report/${reportId}` : null;
+    const dashboardUrl = reportId ? `${DASHBOARD_URL.replace(/\/+$/, '')}/report/${reportId}` : null;
     const embed = new EmbedBuilder()
       .setTitle(title)
       .setDescription(description)

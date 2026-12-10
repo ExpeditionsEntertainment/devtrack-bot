@@ -221,7 +221,7 @@ async function saveOwnTranscript(guild, channelId, ticket, messages) {
   });
   const header = [
     `Ticket:  ${ticket.name}`,
-    `Report:  ${ticket.title || ''} (${DASHBOARD_URL}#report/${ticket.reportId})`,
+    `Report:  ${ticket.title || ''} (${DASHBOARD_URL.replace(/\/+$/, '')}/report/${ticket.reportId})`,
     `Owner:   ${ticket.discordUser || 'unknown'} (${ticket.discordUserId || ticket.openerId || 'unknown'})`,
     `Outcome: ${ticket.status}`,
     `Saved:   ${new Date().toISOString()} by DevTrack, ${messages.length} messages`,
@@ -235,7 +235,7 @@ async function saveOwnTranscript(guild, channelId, ticket, messages) {
       { name: 'Ticket Owner', value: ticket.discordUserId ? `<@${ticket.discordUserId}>` : (ticket.discordUser || 'Unknown'), inline: true },
       { name: 'Ticket Name', value: ticket.name, inline: true },
       { name: 'Outcome', value: ticket.status, inline: true },
-      { name: 'Report', value: `[${String(ticket.title || 'Open in DevTrack').slice(0, 200)}](${DASHBOARD_URL}#report/${ticket.reportId})` },
+      { name: 'Report', value: `[${String(ticket.title || 'Open in DevTrack').slice(0, 200)}](${DASHBOARD_URL.replace(/\/+$/, '')}/report/${ticket.reportId})` },
     )
     .setFooter({ text: 'Saved by DevTrack' })
     .setTimestamp(new Date());

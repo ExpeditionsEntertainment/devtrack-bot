@@ -233,7 +233,7 @@ async function handleRetryButton(interaction, deps) {
   if (reportId) {
     const DASHBOARD = process.env.DASHBOARD_URL || 'https://aedevtrack.netlify.app';
     await interaction.editReply({
-      content: `✅ **Report submitted successfully!**\n${DASHBOARD}#report/${reportId}`,
+      content: `✅ **Report submitted successfully!**\n${DASHBOARD.replace(/\/+$/, '')}/report/${reportId}`,
     }).catch(() => {});
 
     // Update the original failure message — remove the retry button

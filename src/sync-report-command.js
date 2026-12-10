@@ -47,7 +47,7 @@ async function lookupByMessage(messageId) {
 }
 
 function dashboardLink(reportId) {
-  return `${DASHBOARD}#report/${reportId}`;
+  return `${DASHBOARD.replace(/\/+$/, '')}/report/${reportId}`;
 }
 
 async function handleSyncReport(interaction, WATCHED_CHANNELS, threadReportMap) {
