@@ -130,8 +130,8 @@ client.once(Events.ClientReady, async (c) => {
   personal.start(client); // no-op unless PERSONAL_OWNER_DISCORD_ID is set
   devStatus.start(client); // 🟢/🟡 on devs' places from the Assets board's In progress; needs ASSET_STATUS_POSTS=true
   tickets.start(client, threadReportMap); // the remaining Ticket Tool tickets; off with TICKETS_ENABLED=false
-  // Dev-name tags (Ricky, Bryan, ...) on every post in the report forums.
-  devTags.syncAll(client, Object.keys(WATCHED_CHANNELS));
+  // Dev-name tags (Ricky, Bryan, ...) on every post in the report forums; the names are edited on the dashboard.
+  devTags.start(client, Object.keys(WATCHED_CHANNELS));
   // Posts, replies and titles missed while the bot was down; every 10 minutes (FORUM_SYNC_MINUTES).
   forumSync.start({ client, WATCHED_CHANNELS, threadReportMap, handleNewPost });
 
