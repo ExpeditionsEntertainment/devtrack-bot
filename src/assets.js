@@ -5,7 +5,8 @@
 //     lists the author's tasks (in progress, done in the last two weeks, and the
 //     open subtasks under each) to pick from, or search any task; the message's
 //     link (and the names of its files) is saved on the task, the task moves to
-//     Done, and it becomes the author's if it wasn't. The files stay on Discord.
+//     Done, and it becomes the author's if it wasn't. The files stay on Discord; a
+//     smaller copy of its pictures goes on the board (delivery-images.js).
 //   right-click a dev's message → Apps → "Give Assets Task"
 //     pick the task; it goes In Progress with the author on it
 //   /assets      a private message with buttons, each opening a form (a blocked task is
@@ -28,6 +29,8 @@ const {
   ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder, StringSelectMenuBuilder,
   ButtonBuilder, ButtonStyle, LabelBuilder, UserSelectMenuBuilder,
 } = require('discord.js');
+
+const deliveryImages = require('./delivery-images');
 
 const OWNER = String(process.env.PERSONAL_OWNER_DISCORD_ID || process.env.CONVERT_OWNER_ID || '618957089833877518').trim();
 const API_URL = process.env.API_URL || 'http://localhost:3001';
@@ -74,6 +77,7 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 async function send(job, task) {
   const r = await post('/deliver', { task: task.id, url: job.url, files: job.files, discordUserId: job.author.id, name: job.author.name, by: job.by });
   refreshDots();
+  deliveryImages.follow(r.delivery, job.message); // not waited for: the answer comes first
   await job.message?.react('✅').catch(() => {});
   return `✅ Saved the link${job.files.length ? ` (${plural(job.files.length, 'file')})` : ''} on ${link(r.task)}` +
     (r.was === 'done' ? ' (it was already Done).' : ' and marked it **Done**.') + (r.dev ? `\n-# It's ${r.dev}'s.` : '');
@@ -140,7 +144,7 @@ async function handleContextMenu(interaction) {
   }
 
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-  const files = [...message.attachments.values()].slice(0, 10).map(a => a.name);
+  const files = deliveryImages.filesOf(message).map(f => f.name);
   const key = hold({
     action: 'send', files, author, by: by(interaction), message,
     url: message.url || `https://discord.com/channels/${interaction.guildId || '@me'}/${message.channelId}/${message.id}`,
