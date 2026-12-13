@@ -15,6 +15,7 @@ const {
 const reportPause = require('./report-pause');
 const qaCheck = require('./qa-check');
 const devTags = require('./dev-tags');
+const deliveryImages = require('./delivery-images');
 const robloxConvert = require('./roblox-convert');
 const assets = require('./assets');
 const devStatus = require('./dev-status');
@@ -122,6 +123,7 @@ client.once(Events.ClientReady, async (c) => {
   console.log(`  API          → ${process.env.API_URL}`);
   qaCheck.setClient(client);
   modelViewer.setClient(client);
+  deliveryImages.start(client); // pictures of work sent to Assets before they were kept, and any that failed
   board.start(client); // the Assets board reads the channels it's told to (each dev's place, and any picked)
   qaCheck.start(); // posts checks left unanswered in QA Requests
   webhookServer.start();
