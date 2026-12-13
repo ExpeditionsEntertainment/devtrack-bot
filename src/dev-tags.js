@@ -1,15 +1,16 @@
 // dev-tags.js
-// Dev-name forum tags (Ricky, Bryan, Vaayu, Yose) that testers put on their
+// Dev-name forum tags (Ricky, Bryan, ...) that testers put on their
 // posts so a report says which dev it is for. The bug queue on the dashboard
 // filters and sorts by them.
 //
-// Every forum has its own tag ids, so a tag counts if its id is listed below
-// or its name is one of the dev names. DEV_TAG_NAMES (comma separated)
-// replaces the name list.
+// Which names count is edited on the dashboard (Bugs > Queue > Edit dev tags) and
+// read from the API every minute. Every forum has its own tag ids, so a tag counts
+// if its name is on that list (capitals ignored), or its id is listed below for a
+// name on it.
 //
 // The tags are sent with a new report, again whenever a post's tags change,
-// and for every post in the watched forums when the bot starts (which also
-// fills in reports made before this existed).
+// and for every post in the watched forums when the bot starts and when the
+// list of names has changed (so a new name is filled in on older posts too).
 
 const axios = require('axios');
 
@@ -22,18 +23,20 @@ const DEV_TAG_IDS = {
   '1561083002266722334': 'Vaayu',
   '1561090228096077969': 'Yose',
 };
-const DEV_NAMES = (process.env.DEV_TAG_NAMES || 'Ricky,Bryan,Vaayu,Yose').split(',').map(n => n.trim()).filter(Boolean);
-const byName = new Map(DEV_NAMES.map(n => [n.toLowerCase(), n]));
+// Until the list has loaded: what it starts out as.
+let byName = new Map();
+const setNames = names => { byName = new Map(names.map(n => [n.toLowerCase(), n])); };
+setNames(['Ricky', 'Bryan', 'Vaayu', 'Yose']);
 
 const ARCHIVED_PAGES = 10; // 100 archived posts a page, per forum, at startup
 const BATCH = 200;
+const NAMES_POLL_MS = 60 * 1000;
 
 function devTagsFor(thread) {
   const available = thread?.parent?.availableTags || [];
   const names = (thread?.appliedTags || []).map(id => {
-    if (DEV_TAG_IDS[id]) return DEV_TAG_IDS[id];
-    const tag = available.find(t => t.id === id);
-    return tag ? byName.get(String(tag.name).trim().toLowerCase()) : null;
+    const name = DEV_TAG_IDS[id] || available.find(t => t.id === id)?.name;
+    return name ? byName.get(String(name).trim().toLowerCase()) : null;
   }).filter(Boolean);
   return [...new Set(names)].sort((a, b) => a.localeCompare(b));
 }
@@ -60,7 +63,7 @@ async function onThreadUpdate(oldThread, newThread) {
   }
 }
 
-// Every post in the watched forums: active ones, and the newest archived ones.
+// Every post in the watched forums: active ones, and the newest archived ones. Answers whether it went through.
 async function syncAll(client, forumIds) {
   const items = [];
   try {
@@ -80,9 +83,39 @@ async function syncAll(client, forumIds) {
     }
     await send(items);
     console.log(`[DevTags] Synced the dev tags on ${items.length} forum post(s); ${items.filter(i => i.devTags.length).length} have one`);
+    return true;
   } catch (err) {
-    console.error('[DevTags] Startup sync failed:', err.message);
+    console.error('[DevTags] Sync failed:', err.message);
+    return false;
   }
 }
 
-module.exports = { devTagsFor, onThreadUpdate, syncAll, DEV_NAMES };
+// Loads the names, and goes over every post when they differ from the last time that was done.
+// Nothing is sent before the list has loaded, so a restart never takes a newer name off a post.
+let syncedFor = null;
+let busy = false;
+let lastError = null;
+async function refresh(client, forumIds) {
+  if (busy) return;
+  busy = true;
+  try {
+    const { data } = await axios.get(`${API_URL}/api/bot/dev-tags`, { headers: { 'x-bot-secret': BOT_SECRET }, timeout: 30000 });
+    if (!Array.isArray(data?.names)) throw new Error('no list in the answer');
+    setNames(data.names);
+    lastError = null;
+    const now = JSON.stringify(data.names);
+    if (now !== syncedFor && await syncAll(client, forumIds)) syncedFor = now;
+  } catch (err) {
+    if (err.message !== lastError) console.error('[DevTags] Could not load the dev names:', err.message);
+    lastError = err.message;
+  } finally {
+    busy = false;
+  }
+}
+
+function start(client, forumIds) {
+  refresh(client, forumIds);
+  return setInterval(() => refresh(client, forumIds), NAMES_POLL_MS);
+}
+
+module.exports = { devTagsFor, onThreadUpdate, refresh, start };
