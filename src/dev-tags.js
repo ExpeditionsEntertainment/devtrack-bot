@@ -5,8 +5,9 @@
 //
 // Which names count is edited on the dashboard (Bugs > Queue > Edit dev tags) and
 // read from the API every minute. Every forum has its own tag ids, so a tag counts
-// if its name is on that list (capitals ignored), or its id is listed below for a
-// name on it.
+// if its current name in Discord is on that list (capitals ignored), or its id is
+// listed below for a name on it. Either is enough, so renaming a tag in Discord
+// (Yose -> Udi) and on the list fills the new name in.
 //
 // The tags are sent with a new report, again whenever a post's tags change,
 // and for every post in the watched forums when the bot starts and when the
@@ -34,10 +35,10 @@ const NAMES_POLL_MS = 60 * 1000;
 
 function devTagsFor(thread) {
   const available = thread?.parent?.availableTags || [];
-  const names = (thread?.appliedTags || []).map(id => {
-    const name = DEV_TAG_IDS[id] || available.find(t => t.id === id)?.name;
-    return name ? byName.get(String(name).trim().toLowerCase()) : null;
-  }).filter(Boolean);
+  const named = name => (name ? byName.get(String(name).trim().toLowerCase()) : null);
+  const names = (thread?.appliedTags || []).map(id =>
+    named(available.find(t => t.id === id)?.name) || named(DEV_TAG_IDS[id])
+  ).filter(Boolean);
   return [...new Set(names)].sort((a, b) => a.localeCompare(b));
 }
 
