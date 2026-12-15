@@ -32,7 +32,7 @@ function start() {
       return;
     }
 
-    if (req.method !== 'POST' || !['/action', '/alert', '/patch-fix', '/ping-testers', '/reports-pause-state', '/qa-check', '/qa-check-update', '/model-rbxm', '/dots-refresh', '/linear-refresh', '/board-digest', '/board-ping'].includes(req.url)) {
+    if (req.method !== 'POST' || !['/action', '/alert', '/patch-fix', '/ping-testers', '/reports-pause-state', '/qa-check', '/qa-check-update', '/model-rbxm', '/dots-refresh', '/linear-refresh', '/board-digest', '/board-ping', '/calendar-reminder'].includes(req.url)) {
       res.writeHead(404);
       res.end();
       return;
@@ -66,6 +66,20 @@ function start() {
           res.end(JSON.stringify({ success: true, how }));
         } catch (err) {
           console.error(`[Webhook] ${req.url}:`, err.message);
+          res.writeHead(err.status || 502, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: err.message }));
+        }
+        return;
+      }
+
+      // A reminder from the Planning calendar: DMs to its people, a post in its channel (calendar.js).
+      if (req.url === '/calendar-reminder') {
+        try {
+          const how = await require('./calendar').remind(body);
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ success: true, how }));
+        } catch (err) {
+          console.error('[Webhook] /calendar-reminder:', err.message);
           res.writeHead(err.status || 502, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: err.message }));
         }

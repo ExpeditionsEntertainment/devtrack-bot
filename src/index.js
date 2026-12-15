@@ -125,6 +125,7 @@ client.once(Events.ClientReady, async (c) => {
   modelViewer.setClient(client);
   deliveryImages.start(client); // pictures of work sent to Assets before they were kept, and any that failed
   board.start(client); // the Assets board reads the channels it's told to (each dev's place, and any picked)
+  require('./calendar').start(client); // reminders from the Planning calendar, sent by the backend
   qaCheck.start(); // posts checks left unanswered in QA Requests
   webhookServer.start();
   await registerCommands();
