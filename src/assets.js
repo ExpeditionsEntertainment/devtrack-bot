@@ -9,6 +9,12 @@
 //     smaller copy of its pictures goes on the board (delivery-images.js).
 //   right-click a dev's message → Apps → "Give Assets Task"
 //     pick the task; it goes In Progress with the author on it
+//   right-click a message → Apps → "Add Subtask"
+//     pick the parent task: the ones in progress in this channel (the dev whose place it is on
+//     the Developers tab) come first, then the card the channel or post is named after, then
+//     the author's, then anything else in progress; or search. Then name the subtask (the
+//     message's first line to start with) and say whether it goes to whoever has the parent.
+//     The message's link is kept on the subtask.
 //   /assets      a private message with buttons, each opening a form (a blocked task is
 //                moved on from the board, which asks what unblocked it):
 //                  Give task     pick the dev and the task
@@ -37,6 +43,8 @@ const API_URL = process.env.API_URL || 'http://localhost:3001';
 const DASHBOARD = (process.env.DASHBOARD_URL || 'https://aedevtrack.netlify.app').replace(/\/+$/, '');
 const SEND = 'Send to Assets';
 const GIVE = 'Give Assets Task';
+const SUB = 'Add Subtask';
+const SUB_NAME = 'assets-sub-name'; // the form that names the new subtask
 const MODAL = 'assets-form';
 const PICK = 'assets-pick';
 const SEARCH = 'assets-search';   // "Search for the task" under Send to Assets' list
@@ -56,6 +64,7 @@ const refreshDots = () => require('./dev-status').refreshSoon();
 
 // What's being done, kept until the form (and, if needed, the pick) is done.
 //   { action: 'send', url, files, author: {id, name}, by, message }
+//   { action: 'subtask', url, quote, by, name?, give? }   (name and give come from the form)
 //   { action: 'give', dev: {id, name}, by }   { action: 'remove', by }   { action: 'links', by }
 const pending = new Map();
 let nextKey = 1;
@@ -104,7 +113,13 @@ async function links(job, task, interaction) {
   return `✅ Posted ${plural(Math.min(deliveries.length, 15), 'link')} from ${task.identifier}.`;
 }
 
-const ACTIONS = { send: [send, 'Saving the link on'], give: [give, 'Giving'], remove: [remove, 'Updating'], links: [links, 'Getting the links on'] };
+async function subtask(job, task) {
+  const r = await post('/subtask', { parent: task.id, name: job.name, url: job.url, quote: job.quote, by: job.by, give: job.give });
+  if (r.dev) refreshDots();
+  return `✅ Added ${link(r.task)}` + (r.dev ? `, **In progress** with **${r.dev}**.` : ' (Untasked).') + '\n-# The link to the message is on it.';
+}
+
+const ACTIONS = { subtask: [subtask, 'Adding a subtask under'], send: [send, 'Saving the link on'], give: [give, 'Giving'], remove: [remove, 'Updating'], links: [links, 'Getting the links on'] };
 
 // ── Discord ──────────────────────────────────────────────────────────────────
 
@@ -117,7 +132,7 @@ function getCommandDefinitions() {
   });
   const slash = new SlashCommandBuilder().setName('assets').setDescription('The Assets board: give or remove a task, or get the links saved on one')
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator);
-  return [menu(SEND), menu(GIVE), { ...slash.toJSON(), ...ANYWHERE }];
+  return [menu(SEND), menu(GIVE), menu(SUB), { ...slash.toJSON(), ...ANYWHERE }];
 }
 
 // Server admins in a server the bot is in; the owner anywhere.
@@ -132,10 +147,84 @@ const taskInput = () => new TextInputBuilder().setCustomId('task').setLabel('Tas
 const form = (key, title) => new ModalBuilder().setCustomId(`${MODAL}:${key}`).setTitle(title.slice(0, 45))
   .addComponents(new ActionRowBuilder().addComponents(taskInput()));
 
+// The channel the message is in and what it sits in (a post's forum, a channel's category), and their
+// names: how the board knows whose place this is and which card it's about.
+function placeOf(channel) {
+  const ids = [], names = [];
+  for (let c = channel, i = 0; c && i < 3; c = c.parent, i++) {
+    ids.push(c.id);
+    if (c.name) names.push(c.name);
+  }
+  if (channel?.parentId && !ids.includes(channel.parentId)) ids.push(channel.parentId);
+  return { ids, names };
+}
+
+// What the subtask is called to start with: the message's first line, without links and mentions.
+const firstLine = text => String(text || '').split('\n').map(l => l.replace(/<[@#!&:a-z0-9_]*\d+>|https?:\/\/\S+/gi, '').replace(/[*_~`>#|]/g, '').replace(/\s+/g, ' ').trim())
+  .find(Boolean)?.slice(0, 80) || '';
+
+const subOption = t => {
+  const o = { ...option(t) };
+  const where = { 'in this channel': ['🟢', 'In this channel'], 'this card': ['📌', 'This card'] }[t.why];
+  if (where) o.emoji = where[0];
+  const text = [where?.[1], describe(t)].filter(Boolean).join(' · ').slice(0, 100);
+  if (text) o.description = text; else delete o.description;
+  return o;
+};
+
+async function startSubtask(interaction, message) {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const key = hold({
+    action: 'subtask', by: by(interaction), quote: firstLine(message.content) || null,
+    url: message.url || `https://discord.com/channels/${interaction.guildId || '@me'}/${message.channelId}/${message.id}`,
+  });
+  const place = placeOf(interaction.channel || message.channel);
+  let tasks = [];
+  try {
+    ({ tasks } = await get('/parents', { channels: place.ids.join(','), names: place.names.join(' '), discordUserId: message.author.id }));
+  } catch (err) { console.error('[Assets] Could not list the parent tasks:', why(err)); }
+  const rows = [];
+  if (tasks.length) {
+    pending.get(key).choices = new Map(tasks.map(t => [t.id, t]));
+    rows.push(new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId(`${PICK}:${key}`).setPlaceholder('Pick the parent task')
+      .addOptions(tasks.slice(0, 25).map(subOption))));
+  }
+  rows.push(new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`${SEARCH}:${key}`)
+    .setLabel(tasks.length ? 'Another task…' : 'Search for the task').setEmoji('🔎').setStyle(tasks.length ? ButtonStyle.Secondary : ButtonStyle.Primary)));
+  const here = tasks.filter(t => t.why === 'in this channel').length;
+  await interaction.editReply({
+    content: '**Add a subtask** from this message. Which task does it go under?\n' +
+      (here ? `-# 🟢 ${plural(here, 'task')} in progress in this channel ${here === 1 ? 'is' : 'are'} at the top.` : tasks.length ? '-# Nothing is in progress in this channel, so these are the closest matches.' : '-# Nothing in progress to suggest, so search for it.'),
+    components: rows,
+  });
+  return true;
+}
+
+// The form that names the subtask, once the parent is picked.
+const giveField = parent => new LabelBuilder().setLabel('Who\'s on it').setDescription(parent.devName ? `${parent.identifier} is ${parent.devName}'s` : 'Nobody has the parent task')
+  .setStringSelectMenuComponent(new StringSelectMenuBuilder().setCustomId('give').setRequired(true).setMinValues(1).setMaxValues(1).addOptions(
+    ...(parent.devName && ['in_progress', 'blocked'].includes(parent.status) ? [{ label: `${parent.devName}, In progress`.slice(0, 100), value: 'parent', default: true }] : []),
+    { label: 'Nobody yet (Untasked)', value: 'none', default: !(parent.devName && ['in_progress', 'blocked'].includes(parent.status)) },
+  ));
+const nameField = (value, label = 'Subtask name') => {
+  const input = new TextInputBuilder().setCustomId('name').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(80)
+    .setPlaceholder('Shiny variant, Idle animation…');
+  if (value) input.setValue(value);
+  return new LabelBuilder().setLabel(label).setTextInputComponent(input);
+};
+const nameForm = (key, parent, value) => new ModalBuilder().setCustomId(`${SUB_NAME}:${key}`).setTitle(`Subtask under ${parent.identifier}`.slice(0, 45))
+  .addLabelComponents(nameField(value), giveField(parent));
+// Searching for the parent: its name is asked at the same time (a form can't open another).
+const subSearchForm = (key, value) => new ModalBuilder().setCustomId(`${MODAL}:${key}`).setTitle(SUB)
+  .addLabelComponents(new LabelBuilder().setLabel('Parent task').setDescription('Its ID, or words from the card\'s and the task\'s names')
+    .setTextInputComponent(new TextInputBuilder().setCustomId('task').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(100)
+      .setPlaceholder('ASS-12, or "doumo aura"')), nameField(value));
+
 async function handleContextMenu(interaction) {
-  if (!interaction.isMessageContextMenuCommand() || ![SEND, GIVE].includes(interaction.commandName)) return false;
+  if (!interaction.isMessageContextMenuCommand() || ![SEND, GIVE, SUB].includes(interaction.commandName)) return false;
   if (!allowed(interaction)) return nope(interaction);
   const message = interaction.targetMessage;
+  if (interaction.commandName === SUB) return startSubtask(interaction, message);
   const author = { id: message.author.id, name: nameOf(message.author, message.member) };
   if (interaction.commandName === GIVE) {
     const key = hold({ action: 'give', dev: author, by: by(interaction) });
@@ -208,6 +297,10 @@ async function resolve(interaction, key, text) {
 }
 
 async function handleModal(interaction) {
+  if (interaction.customId?.startsWith(`${SUB_NAME}:`)) {
+    if (!allowed(interaction)) return nope(interaction);
+    return handleSubName(interaction);
+  }
   if (interaction.customId?.startsWith(`${MENU_FORM}:`)) {
     if (!allowed(interaction)) return nope(interaction);
     return handleMenuForm(interaction);
@@ -219,7 +312,21 @@ async function handleModal(interaction) {
   if (interaction.isFromMessage()) await interaction.deferUpdate();
   else await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   if (!pending.get(key)) { await interaction.editReply({ content: '❌ That took too long. Try again.', components: [] }); return true; }
+  const job = pending.get(key);
+  if (job.action === 'subtask') { job.name = interaction.fields.getTextInputValue('name'); job.give = 'parent'; }
   await resolve(interaction, key, interaction.fields.getTextInputValue('task'));
+  return true;
+}
+
+// The subtask's name (and who's on it), after the parent was picked from the list.
+async function handleSubName(interaction) {
+  const key = interaction.customId.slice(SUB_NAME.length + 1);
+  await interaction.deferUpdate();
+  const job = pending.get(key);
+  if (!job?.parent) { await interaction.editReply({ content: '❌ That took too long. Right-click the message again.', components: [] }); return true; }
+  job.name = interaction.fields.getTextInputValue('name');
+  job.give = interaction.fields.getStringSelectValues('give')?.[0] === 'parent' ? 'parent' : null;
+  await finish(interaction, key, job.parent);
   return true;
 }
 
@@ -227,7 +334,14 @@ async function handleSelect(interaction) {
   if (!interaction.customId?.startsWith(`${PICK}:`)) return false;
   if (!allowed(interaction)) return nope(interaction);
   const key = interaction.customId.slice(PICK.length + 1);
-  const task = pending.get(key)?.choices?.get(interaction.values[0]);
+  const job = pending.get(key);
+  const task = job?.choices?.get(interaction.values[0]);
+  // Add Subtask, picked from the list: ask for its name (the form has to come before anything else).
+  if (task && job.action === 'subtask' && !job.name) {
+    job.parent = task;
+    await interaction.showModal(nameForm(key, task, job.quote));
+    return true;
+  }
   await interaction.deferUpdate();
   if (!task) { await interaction.editReply({ content: '❌ That took too long. Try again.', components: [] }); return true; }
   await finish(interaction, key, task);
@@ -267,8 +381,9 @@ async function handleButton(interaction) {
   if (interaction.customId?.startsWith(`${SEARCH}:`)) {
     if (!allowed(interaction)) return nope(interaction);
     const key = interaction.customId.slice(SEARCH.length + 1);
-    if (!pending.get(key)) { await interaction.update({ content: '❌ That took too long. Right-click the message again.', components: [] }); return true; }
-    await interaction.showModal(form(key, SEND));
+    const job = pending.get(key);
+    if (!job) { await interaction.update({ content: '❌ That took too long. Right-click the message again.', components: [] }); return true; }
+    await interaction.showModal(job.action === 'subtask' ? subSearchForm(key, job.quote) : form(key, SEND));
     return true;
   }
   if (!interaction.customId?.startsWith(`${MENU}:`)) return false;
