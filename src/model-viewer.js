@@ -39,7 +39,15 @@ function getCommandDefinitions() {
   }];
 }
 
-const isBlend = a => /\.blend$/i.test(a.name || '');
+// A .blend, or Blender's backup of one (.blend1, .blend2…: the same file, saved one step earlier).
+const isBlend = a => /\.blend\d*$/i.test(a.name || '');
+// The real .blends when the message has any; otherwise its backups, newest (.blend1) first.
+function blendsOf(attachments) {
+  const all = attachments.filter(isBlend);
+  const real = all.filter(a => /\.blend$/i.test(a.name));
+  const step = a => Number(/\.blend(\d*)$/i.exec(a.name)[1] || 0);
+  return real.length ? real : all.sort((a, b) => step(a) - step(b));
+}
 
 async function handleContextMenu(interaction) {
   if (!interaction.isMessageContextMenuCommand?.() || interaction.commandName !== COMMAND) return false;
@@ -48,7 +56,7 @@ async function handleContextMenu(interaction) {
     return true;
   }
   const message = interaction.targetMessage;
-  const files = [...message.attachments.values()].filter(isBlend);
+  const files = blendsOf([...message.attachments.values()]);
   if (!files.length) {
     const other = [...message.attachments.values()].map(a => a.name).join(', ');
     await interaction.reply({ content: `❌ There's no .blend file on that message${other ? ` (it has ${other})` : ''}.`, flags: MessageFlags.Ephemeral });

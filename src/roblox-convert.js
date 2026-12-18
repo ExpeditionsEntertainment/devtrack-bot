@@ -46,7 +46,7 @@ const ICON_ANGLE = 'rbxicon-angle';
 const ICON_UPLOAD = 'rbxicon-upload';
 // The worker finds job cards by this footer; keep the two in sync.
 const FOOTER = 'rbxconvert v1';
-const INPUT_EXT = /\.(blend|zip|png|jpe?g|tga)$/i;
+const INPUT_EXT = /\.(blend\d*|zip|png|jpe?g|tga)$/i; // .blend1, .blend2…: Blender's backups
 const IMAGE_EXT = /\.(png|jpe?g|bmp|tga|zip)$/i;
 // integration_types 0 and 1: installed to a server or to a user's account.
 // contexts 0, 1, 2: usable in servers, in the bot's own DM, and in other DMs and group chats.
@@ -70,7 +70,7 @@ function getCommandDefinitions() {
   }));
 }
 
-// "4.0 Upd Bleach Stark.blend" -> "UpdBleachStark", "Byakuya_Model.blend" -> "Byakuya_Model"
+// "4.0 Upd Bleach Stark.blend" -> "UpdBleachStark", "Byakuya_Model.blend1" -> "Byakuya_Model"
 function nameFromFile(file) {
   const base = file.replace(/\.[^.]+$/, '').replace(/^[\d.\s_-]+/, '');
   const words = base.split(/[^A-Za-z0-9_]+/).filter(Boolean);
@@ -87,7 +87,8 @@ async function handleContextMenu(interaction) {
   if (interaction.commandName === IMAGES_COMMAND) return queueImages(interaction);
   if (interaction.commandName === ICONS_COMMAND) return askIcons(interaction);
   const files = [...interaction.targetMessage.attachments.values()].filter(a => INPUT_EXT.test(a.name));
-  const blend = files.find(a => /\.(blend|zip)$/i.test(a.name));
+  // A real .blend (or a .zip) first; a backup (.blend1…) only when there's neither.
+  const blend = files.find(a => /\.(blend|zip)$/i.test(a.name)) || files.find(a => /\.blend\d+$/i.test(a.name));
   if (!blend) {
     await interaction.reply({ content: '❌ That message has no .blend (or .zip) attached.', flags: 64 });
     return true;
