@@ -35,6 +35,8 @@ const api = (method, path, data) => axios({
   headers: { 'Content-Type': 'application/json', 'x-bot-secret': BOT_SECRET }, timeout: 15000,
 }).then(r => r.data);
 
+const { testerNoteLines } = require('./discord-service');
+
 let client = null;
 const setClient = c => { client = c; };
 
@@ -135,6 +137,30 @@ async function updateCheck({ threadId, messageId, discordUserId, takenByDiscordU
   }
 }
 
+// A developer wrote or changed the tester notes. Pings whoever has the check now, if anyone does,
+// and swaps the line in the QA Requests post if the check is open there.
+async function postTesterNotes({ threadId, notes, by, pingUserId, escalationChannelId, escalationMessageId }) {
+  if (!client) throw new Error('Bot is not ready yet');
+  const body = testerNoteLines(notes);
+  if (!body) return;
+  try {
+    const thread = await client.channels.fetch(threadId);
+    await thread.send({
+      content: `${pingUserId ? `<@${pingUserId}> ` : ''}📝 **Note for testers${by ? ` from ${by}` : ''}.** Read this before you check the fix.\n${body}`.slice(0, 2000),
+      allowedMentions: { users: pingUserId ? [pingUserId] : [] },
+    });
+  } catch (err) {
+    if (err.code === 10003) return console.log(`[QaCheck] Thread ${threadId} is gone; tester notes not posted`);
+    throw err; // the backend keeps it in its outbox and sends it again
+  }
+  if (!escalationChannelId || !escalationMessageId) return;
+  const channel = await client.channels.fetch(escalationChannelId).catch(() => null);
+  const message = await channel?.messages.fetch(escalationMessageId).catch(() => null);
+  if (!message) return;
+  const [title, ...rest] = message.content.split('\n').filter(l => !l.startsWith(NOTE_START));
+  await message.edit({ content: [title, noteLine(notes), ...rest].join('\n'), allowedMentions: { parse: [] } }).catch(() => {});
+}
+
 // ── QA Requests ───────────────────────────────────────────────────────────────
 
 function qaRequestsChannel(guild) {
@@ -144,6 +170,13 @@ function qaRequestsChannel(guild) {
 }
 
 const missingChannelLogged = new Set();
+
+// The developers' tester notes in a QA Requests post: one line, so the line can be swapped when they change.
+const NOTE_START = '> 📝 **Read this first:**';
+const noteLine = notes => {
+  const text = testerNoteLines(notes).replace(/(^|\n)> ?/g, ' ').replace(/\s+/g, ' ').trim();
+  return text ? `${NOTE_START} ${text.length > 500 ? `${text.slice(0, 500)}… (the rest is in the report)` : text}` : '';
+};
 
 // Posts a check in QA Requests and records the post. Returns the channel, or
 // null if the server has none.
@@ -155,7 +188,7 @@ async function postRequest(thread, check, lines) {
     return null;
   }
   const sent = await target.send({
-    content: [`🧪 **QA check needed:** ${String(check.title || thread.name).slice(0, 200)}`, ...lines].join('\n'),
+    content: [`🧪 **QA check needed:** ${String(check.title || thread.name).slice(0, 200)}`, noteLine(check.testerNotes), ...lines].filter(Boolean).join('\n'),
     components: [takeButtons(check.id, messageUrl(thread.guild.id, thread.id, check.messageId))],
     allowedMentions: { parse: [] },
   });
@@ -515,4 +548,5 @@ async function handleModal(interaction) {
   return true;
 }
 
-module.exports = { setClient, start, closeEscalation, getCommandDefinitions, handleCommand, postCheck, updateCheck, handleButton, handleModal };
+module.exports = {
+  postTesterNotes, setClient, start, closeEscalation, getCommandDefinitions, handleCommand, postCheck, updateCheck, handleButton, handleModal };

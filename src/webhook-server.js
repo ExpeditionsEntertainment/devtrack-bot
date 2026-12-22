@@ -129,8 +129,24 @@ function start() {
         return;
       }
 
+      // Tester notes a developer changed. Answered only once they are posted, so the backend's outbox tries again if not.
+      if (req.url === '/tester-notes') {
+        try {
+          if (!body.threadId || !body.notes) throw Object.assign(new Error('threadId and notes are required'), { status: 400 });
+          await qaCheck.postTesterNotes(body);
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ success: true }));
+        } catch (err) {
+          console.error('[Webhook] tester-notes:', err.message);
+          // Not Discord's own status: a 404 or 400 from here means "never try again".
+          res.writeHead(err.status === 400 && !err.code ? 400 : 502, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: err.message }));
+        }
+        return;
+      }
+
       if (req.url === '/patch-fix') {
-        const { title, reportType, bugLevel, category, assigneeName, summary } = body;
+        const { title, reportType, bugLevel, category, assigneeName, summary, testerNotes } = body;
         if (!title) {
           res.writeHead(400, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: 'title is required' }));
@@ -140,7 +156,7 @@ function start() {
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ success: true }));
 
-        await sendPatchFixNotice({ title, reportType, bugLevel, category, assigneeName, summary });
+        await sendPatchFixNotice({ title, reportType, bugLevel, category, assigneeName, summary, testerNotes });
         return;
       }
 
@@ -166,7 +182,7 @@ function start() {
         return;
       }
 
-      const { threadId, reportType, action, bugLevel, devNotes, discordUserId, assigneeName, notifyOwner, verifiedBy, proof } = body;
+      const { threadId, reportType, action, bugLevel, devNotes, discordUserId, assigneeName, notifyOwner, verifiedBy, proof, testerNotes } = body;
 
       if (!threadId || !action) {
         res.writeHead(400, { 'Content-Type': 'application/json' });
@@ -180,7 +196,7 @@ function start() {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ success: true }));
 
-      await applyThreadAction({ threadId, reportType, action, bugLevel, devNotes, discordUserId, assigneeName, notifyOwner, verifiedBy, proof });
+      await applyThreadAction({ threadId, reportType, action, bugLevel, devNotes, discordUserId, assigneeName, notifyOwner, verifiedBy, proof, testerNotes });
 
     } catch (err) {
       console.error('[Webhook] Error:', err.message);
