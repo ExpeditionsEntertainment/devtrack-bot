@@ -71,9 +71,16 @@ function getTagMap(thread) {
   return CHANNEL_TAGS[parentId] || CHANNEL_TAGS[thread.id] || DEFAULT_TAGS;
 }
 
+// What the developers want testers to know before they check a fix, as quote lines.
+// Zero-width spaces stop an @everyone typed on the dashboard from pinging the server.
+function testerNoteLines(notes) {
+  const text = String(notes || '').trim().slice(0, 1000).replace(/@(everyone|here)/g, '@\u200b$1');
+  return text ? text.split(/\r?\n/).map(line => `> ${line}`).join('\n') : '';
+}
+
 // ── Messages ──────────────────────────────────────────────────────────────────
 function buildMessage(action, opts = {}) {
-  const { mention, bugLevel, devNotes, assigneeName } = opts;
+  const { mention, bugLevel, devNotes, assigneeName, testerNotes } = opts;
   const ping = mention ? `<@${mention}>` : '';
 
   switch (action) {
@@ -96,6 +103,7 @@ function buildMessage(action, opts = {}) {
       return [
         `${ping} 🔬 **This report has been fixed and is now in QA review.**`,
         `> Our testers are verifying the fix. We'll let you know when it's resolved.`,
+        testerNotes ? `📝 **Read this before you test:**\n${testerNoteLines(testerNotes)}` : '',
       ].filter(Boolean).join('\n');
 
     case 'on_hold':
@@ -187,7 +195,7 @@ function proofLines(list) {
 }
 
 // ── Core action ───────────────────────────────────────────────────────────────
-async function applyThreadAction({ threadId, reportType, action, bugLevel, devNotes, discordUserId, assigneeName, notifyOwner, verifiedBy, proof }) {
+async function applyThreadAction({ threadId, reportType, action, bugLevel, devNotes, discordUserId, assigneeName, notifyOwner, verifiedBy, proof, testerNotes }) {
   try {
     const client = await getClient();
     const thread = await client.channels.fetch(threadId);
@@ -231,7 +239,7 @@ async function applyThreadAction({ threadId, reportType, action, bugLevel, devNo
 
     console.log(`[Discord] notifyOwner: ${notifyOwner}, userId: ${discordUserId}`);
     const pingId = notifyOwner ? discordUserId : null;
-    let message = buildMessage(messageAction, { mention: pingId, bugLevel, devNotes, assigneeName });
+    let message = buildMessage(messageAction, { mention: pingId, bugLevel, devNotes, assigneeName, testerNotes });
     if (message && verifiedBy) message += `\n> **Verified by:** ${verifiedBy}`;
     if (isTicket && message) {
       message = message
@@ -314,7 +322,7 @@ async function sendServerAlert({ kind, count, oldestAge, url }) {
 // Posts a per-card patch note to the patch-fixes channel whenever a report
 // moves into QA Review — a plain summary of what was fixed, no dashboard
 // link, so it reads like an internal changelog entry.
-async function sendPatchFixNotice({ title, reportType, bugLevel, category, assigneeName, summary }) {
+async function sendPatchFixNotice({ title, reportType, bugLevel, category, assigneeName, summary, testerNotes }) {
   try {
     const client = await getClient();
     const channel = await client.channels.fetch(PATCH_FIXES_CHANNEL_ID);
@@ -329,6 +337,7 @@ async function sendPatchFixNotice({ title, reportType, bugLevel, category, assig
       bugLevel ? { name: 'Severity', value: bugLevel.charAt(0).toUpperCase() + bugLevel.slice(1), inline: true } : null,
       category ? { name: 'Category', value: category, inline: true } : null,
       assigneeName ? { name: 'Fixed By', value: assigneeName, inline: true } : null,
+      testerNotes ? { name: 'Read this before you test', value: String(testerNotes).slice(0, 1024) } : null,
     ].filter(Boolean);
 
     const embed = new EmbedBuilder()
@@ -448,4 +457,4 @@ async function sendPausedThreadPing({ threadId, discordUserId }) {
   }
 }
 
-module.exports = { applyThreadAction, sendServerAlert, sendPatchFixNotice, sendTesterPing, sendCreditAuditNotice, sendPausedThreadPing, SENIOR_TESTER_ROLE_ID };
+module.exports = { applyThreadAction, buildMessage, testerNoteLines, sendServerAlert, sendPatchFixNotice, sendTesterPing, sendCreditAuditNotice, sendPausedThreadPing, SENIOR_TESTER_ROLE_ID };
