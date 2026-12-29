@@ -75,7 +75,7 @@ function hold(job) {
   return key;
 }
 
-const STATUS = { untasked: 'Untasked', in_progress: 'In progress', blocked: '⛔ Blocked', done: 'Done' };
+const STATUS = { untasked: 'Untasked', in_progress: 'In progress', blocked: '⛔ Blocked', done: 'Done', imported: 'Imported' };
 const describe = t => [STATUS[t.status], t.devName].filter(Boolean).join(' · ');
 const option = t => ({ label: `${t.identifier}: ${t.label}`.slice(0, 100), value: t.id, description: describe(t).slice(0, 100) || undefined });
 const link = t => `[${t.identifier}: ${t.label}](<${DASHBOARD}/assets/?item=${encodeURIComponent(t.identifier)}>)`;
@@ -89,7 +89,7 @@ async function send(job, task) {
   deliveryImages.follow(r.delivery, job.message); // not waited for: the answer comes first
   await job.message?.react('✅').catch(() => {});
   return `✅ Saved the link${job.files.length ? ` (${plural(job.files.length, 'file')})` : ''} on ${link(r.task)}` +
-    (r.was === 'done' ? ' (it was already Done).' : ' and marked it **Done**.') + (r.dev ? `\n-# It's ${r.dev}'s.` : '');
+    (r.was === 'done' || r.was === 'imported' ? ` (it was already ${STATUS[r.was]}).` : ' and marked it **Done**.') + (r.dev ? `\n-# It's ${r.dev}'s.` : '');
 }
 
 async function give(job, task) {
